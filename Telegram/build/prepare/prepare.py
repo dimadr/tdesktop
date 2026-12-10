@@ -331,12 +331,6 @@ def filterByPlatform(commands):
                 dependencies.append(pattern)
             else:
                 command = command.strip()
-                if win64 and 'release-only' in options and re.search(
-                    r'(?i)(--config\s+debug(?:\s|$)|/property:Configuration=Debug\b|'
-                    r'\bbuilddir-debug\b|(?:setup|compile) .*out/Debug\b|'
-                    r'CFG=debug-static\b|\bninja -C out/Debug)', command
-                ):
-                    continue
                 if len(command) > 0:
                     result = result + command + '\n'
     return [result, dependencies, version]
@@ -511,6 +505,13 @@ def runStages():
         clearCacheKey(stage)
         print('BUILDING:')
         os.chdir(stage['directory'])
+        if win64 and 'release-only' in options:
+            debug_build = re.compile(
+                r'(?i)(--config\s+debug(?:\s|$)|/property:Configuration=Debug\b|'
+                r'\bbuilddir-debug\b|(?:setup|compile) .*out/Debug\b|'
+                r'CFG=debug-static\b|\bninja -C out/Debug)'
+            )
+            commands = '\n'.join(line for line in commands.split('\n') if not debug_build.search(line))
         if not run(commands, stageEnvironment):
             print(prefix + ': FAILED')
             finish(1)
