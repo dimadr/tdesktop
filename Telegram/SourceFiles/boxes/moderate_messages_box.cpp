@@ -57,8 +57,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/participants_check_view.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/slide_wrap.h"
-#include "ui/painter.h"
-#include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/rect.h"
 #include "ui/rect_part.h"
@@ -75,6 +73,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 #include "styles/style_moderate_messages_box.h"
 #include "styles/style_window.h"
+
+#include <QtGui/QPainter>
 
 base::options::toggle ModerateCommonGroups({
 	.id = kModerateCommonGroups,
@@ -269,10 +269,8 @@ void FillMenuModerateCommonGroups(
 		auto item = base::make_unique_q<Ui::Menu::Action>(
 			menu->menu(),
 			menu->st().menu,
-			Ui::Menu::CreateAction(
-				menu->menu(),
-				group->name(),
-				[] {}),
+			group->name(),
+			[] {},
 			nullptr,
 			nullptr);
 		const auto state = item->lifetime().make_state<State>();
@@ -311,7 +309,7 @@ void FillMenuModerateCommonGroups(
 				&& ranges::contains(*collectCommon, group->id)),
 			anim::type::instant);
 		state->checkboxWidget->paintOn([=](QPainter &p) {
-			auto pp = Painter(state->checkboxWidget);
+			auto pp = QPainter(state->checkboxWidget);
 			state->checkbox->paint(
 				pp,
 				st::menuWithIcons.itemIconPosition.x(),
@@ -339,8 +337,8 @@ void FillMenuModerateCommonGroups(
 			.submenuSt = &st::foldersMenu,
 		});
 		if (!hasActions) {
-			menu->removeAction(menu->actions().size() - 1);
-			menu->removeAction(menu->actions().size() - 1); // Separator.
+			menu->removeAction(menu->items().size() - 1);
+			menu->removeAction(menu->items().size() - 1); // Separator.
 		}
 	}
 	menu->addSeparator();
@@ -348,10 +346,8 @@ void FillMenuModerateCommonGroups(
 		auto item = base::make_unique_q<Ui::Menu::Action>(
 			menu->menu(),
 			menu->st().menu,
-			Ui::Menu::CreateAction(
-				menu->menu(),
-				tr::lng_remember(tr::now),
-				[] {}),
+			tr::lng_remember(tr::now),
+			[] {},
 			nullptr,
 			nullptr);
 		item->setPreventClose(true);
@@ -563,7 +559,7 @@ void CreateModerateMessagesBox(
 		crl::guard(box, [=](CommonGroups groups, not_null<UserData*> user) {
 			using namespace Ui;
 			const auto top = box->addTopButton(st::infoTopBarMenu);
-			auto &lifetime = top->lifetime();
+			auto &lifetime = box->lifetime();
 			const auto menu
 				= lifetime.make_state<base::unique_qptr<Ui::PopupMenu>>();
 
@@ -585,7 +581,7 @@ void CreateModerateMessagesBox(
 						&st::infoTopBarMenuActive);
 					const auto minicheck = Ui::CreateChild<Ui::RpWidget>(top);
 					minicheck->paintRequest() | rpl::on_next([=] {
-						auto p = Painter(minicheck);
+						auto p = QPainter(minicheck);
 						const auto rect = minicheck->rect();
 						const auto iconSize = QSize(
 							st::mediaPlayerMenuCheck.width(),
@@ -620,7 +616,7 @@ void CreateModerateMessagesBox(
 			top->setClickedCallback([=] {
 				top->setForceRippled(true);
 				*menu = base::make_unique_q<Ui::PopupMenu>(
-					top,
+					box,
 					st::popupMenuExpandedSeparator);
 				const auto onDestroyedCallback = [=, weak = top] {
 					if (const auto strong = weak.data()) {

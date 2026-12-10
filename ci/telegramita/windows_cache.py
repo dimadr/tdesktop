@@ -13,7 +13,8 @@ from pathlib import Path, PurePosixPath
 SOURCE = Path(__file__).resolve().parents[2]
 ROOT = Path('D:/TBuild')
 DRAFT = 459271016
-QT_PATCHES = 'b6ab1d68dcb0ddff1f03628c110efc24db123c87'
+QT_PATCHES = '4f7bfe7f831859ab0d7e5955fda39acece29d783'
+QT_WINDOWS7 = 'b62c36f7ab27a325527fc7c0a3e0741628b19e24'
 API = 'https://api.github.com/repos/dimadr/tdesktop'
 PART_SIZE = 512 * 1024 * 1024
 STAGES = {
@@ -22,10 +23,16 @@ STAGES = {
     'media': ['opus', 'rnnoise', 'gas-preprocessor', 'dav1d', 'openh264', 'libavif',
               'libjxl', 'libvpx', 'nv-codec-headers', 'regex', 'ffmpeg', 'libheif', 'openal-soft'],
     'rtc': ['breakpad', 'tg_owt', 'tde2e'],
-    'qt': ['qt_6.12.0'],
-    'rust': ['rust', 'tlottie', 'wallet-engine', 'tdesktop_rust'],
+    'qt': ['qt_6.12.1'],
+    'rust': ['rust', 'tlottie', 'wallet-engine', 'tinyasr', 'tinylid', 'tmath', 'tmarkdown', 'tdesktop_rust'],
 }
 TOOLS = {'msys64', 'python', 'NuGet', 'jom', 'gyp', 'rust'}
+LEGACY = {
+    'base': ('0b7d5e5523e6a51dbb244a13', {'msys64', 'python', 'NuGet', 'jom', 'gyp', 'lzma', 'mozjpeg'}),
+    'media': ('faafc07a977dd676a37e2efe', {'rnnoise', 'gas-preprocessor', 'nv-codec-headers', 'regex'}),
+    'rtc': ('faafc07a977dd676a37e2efe', {'breakpad'}),
+    'rust': ('faafc07a977dd676a37e2efe', {'rust'}),
+}
 PREREQUISITES = {'base': [], 'media': ['base'], 'rtc': ['base', 'media'],
                  'qt': ['base'], 'rust': ['base'],
                  'app': ['base', 'media', 'rtc', 'qt', 'rust']}
@@ -48,18 +55,7 @@ def key(group=None):
         (SOURCE / name).read_bytes().replace(b'\r\n', b'\n') for name in files
     )
     dependency_runner, separator, _ = runner.partition(b'\n$sourceRevision =')
-    if separator and group in ('base', 'media', 'rtc', 'rust'):
-        qt_start = prepare.index(b"stage('qt_' + qt")
-        qt_end = prepare.index(b"stage('tg_owt'", qt_start)
-        non_qt_prepare = (prepare[:qt_start] + prepare[qt_end:]).replace(
-            f'git checkout {QT_PATCHES}'.encode(),
-            b'git checkout 8a28b8433af70771c3d101c776ad837a94bd47ec',
-            1,
-        )
-        recipe = hashlib.sha256(non_qt_prepare + msvc + qt + dependency_runner).hexdigest()
-        if recipe == '079ac57872d60ab1317c04ba0cce2c46a83199de1539084c87892f17d5114fb5':
-            return '0b7d5e5523e6a51dbb244a13' if group == 'base' else 'faafc07a977dd676a37e2efe'
-    digest = hashlib.sha256(b'win64-v143-14.44.35207-sdk-10.0.26100.0-qt-complete-prefix-v1')
+    digest = hashlib.sha256(b'win64-v143-14.44.35207-sdk-10.0.26100.0-qt-complete-prefix-752-v1')
     for data in (prepare, msvc, qt, dependency_runner):
         digest.update(data)
     cmake_revision = subprocess.check_output(['git', '-C', str(SOURCE), 'ls-files', '-s', '--', 'cmake'])
@@ -111,8 +107,9 @@ def marker(group):
     return f'telegramita-x64-{key(group)}-{group}.json'
 
 
-def ready_group(group, index, work, archive, cached=None):
-    entry = index.get(marker(group))
+def ready_group(group, index, work, archive, cached=None, legacy_key=None):
+    expected_key = legacy_key or key(group)
+    entry = index.get(f'telegramita-x64-{expected_key}-{group}.json')
     if entry is None:
         return False
     if not isinstance(entry.get('digest'), str) or not entry['digest'].startswith('sha256:'):
@@ -120,10 +117,11 @@ def ready_group(group, index, work, archive, cached=None):
     manifest_path = work / f'{group}-manifest.json'
     download(entry, manifest_path, entry['digest'][7:])
     manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-    if manifest['key'] != key(group) or manifest['group'] != group:
+    if manifest['key'] != expected_key or manifest['group'] != group:
         raise ValueError('Incompatible cache manifest')
-    if group == 'qt' and manifest.get('qt_patches') != QT_PATCHES:
-        raise ValueError('Unexpected Qt patch revision in cache manifest')
+    if legacy_key is None and group in ('base', 'qt'):
+        if (manifest.get('qt_patches'), manifest.get('qt_windows7')) != (QT_PATCHES, QT_WINDOWS7):
+            raise ValueError('Unexpected Qt patch revisions in cache manifest')
     if cached is not None and cached.exists():
         if cached.stat().st_size != manifest['bytes'] or checksum(cached) != manifest['sha256']:
             raise ValueError(f'Existing WD cache differs: {cached}')
@@ -131,7 +129,7 @@ def ready_group(group, index, work, archive, cached=None):
     with archive.open('xb') as out:
         for part in manifest['parts']:
             name = part['name']
-            if not name.startswith(f'telegramita-x64-{key(group)}-{group}-'):
+            if not name.startswith(f'telegramita-x64-{expected_key}-{group}-'):
                 raise ValueError('Unexpected cache fragment')
             temp = work / 'fragment'
             download(index[name], temp, part['sha256'])
@@ -143,15 +141,21 @@ def ready_group(group, index, work, archive, cached=None):
     return True
 
 
-def unpack(archive):
+def unpack(archive, stages=None):
     with zipfile.ZipFile(archive) as package:
+        selected = []
         for name in package.namelist():
             path = PurePosixPath(name)
             if path.is_absolute() or '..' in path.parts or '\\' in name or ':' in name:
                 raise ValueError(f'Invalid cache path {name}')
             if path.parts[0] not in ('Libraries', 'ThirdParty'):
                 raise ValueError(f'Unexpected cache path {name}')
-        package.extractall(ROOT)
+            relative = path.parts[2:] if path.parts[0] == 'Libraries' else path.parts[1:]
+            if relative and relative[0] == 'cache_keys':
+                relative = relative[1:]
+            if stages is None or (relative and relative[0] in stages):
+                selected.append(name)
+        package.extractall(ROOT, selected)
 
 
 def send(path, name, upload_url, work):
@@ -172,11 +176,11 @@ def send(path, name, upload_url, work):
 def roots(group):
     for stage in STAGES[group]:
         directory = ROOT / ('ThirdParty' if stage in TOOLS else 'Libraries/win64')
-        if stage == 'qt_6.12.0':
-            yield directory / 'Qt-6.12.0'
+        if stage == 'qt_6.12.1':
+            yield directory / 'Qt-6.12.1'
         elif stage == 'tdesktop_rust':
             yield directory / stage / 'out'
-        elif stage not in ('tlottie', 'wallet-engine'):
+        elif stage not in ('tlottie', 'wallet-engine', 'tinyasr', 'tinylid', 'tmath', 'tmarkdown'):
             yield directory / stage
         yield directory / 'cache_keys' / stage
     if group in ('base', 'media', 'rtc'):
@@ -203,14 +207,15 @@ def selected_files(path, preserve_installation=False):
 
 
 def publish(group, work, upload):
-    if group == 'qt':
-        patches = ROOT / 'Libraries/win64/patches'
-        revision = subprocess.check_output(
-            ['git', '-C', str(patches), 'rev-parse', 'HEAD'], text=True
-        ).strip()
-        if revision != QT_PATCHES:
-            raise ValueError(f'Expected Qt patches {QT_PATCHES}, got {revision}')
-        print(f'QT PATCHES PASS {revision}', flush=True)
+    if group == 'base':
+        for name, expected in (('patches', QT_PATCHES), ('qt6_windows7', QT_WINDOWS7)):
+            repo = ROOT / 'Libraries/win64' / name
+            revision = subprocess.check_output(
+                ['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True
+            ).strip()
+            if revision != expected:
+                raise ValueError(f'Expected {name} revision {expected}, got {revision}')
+            print(f'PATCHES PASS {name} {revision}', flush=True)
     archive = work / f'{group}.zip'
     with zipfile.ZipFile(archive, 'x', compression=zipfile.ZIP_DEFLATED,
                          compresslevel=1, strict_timestamps=False) as output:
@@ -241,8 +246,9 @@ def publish(group, work, upload):
     manifest = work / 'manifest.json'
     metadata = {'group': group, 'key': key(group), 'sha256': checksum(archive),
                 'bytes': archive.stat().st_size, 'parts': parts}
-    if group == 'qt':
+    if group in ('base', 'qt'):
         metadata['qt_patches'] = QT_PATCHES
+        metadata['qt_windows7'] = QT_WINDOWS7
     manifest.write_text(json.dumps(metadata), encoding='utf-8')
     send(manifest, marker(group), upload, work)
     print(f'CACHE SAVE {group} {archive.stat().st_size} bytes {key(group)}', flush=True)
@@ -297,8 +303,6 @@ def main():
         return
     if options.action == 'stages':
         stages = STAGES[options.group]
-        if options.group == 'qt':
-            stages = ['patches', *stages]
         print(' '.join(stages))
         return
     group = options.group
@@ -334,6 +338,18 @@ def main():
                         (msys / name).mkdir(parents=True, exist_ok=True)
                 archive.unlink()
                 print(f'CACHE RESTORE PASS {prerequisite} {key(prerequisite)}', flush=True)
+            if group in LEGACY:
+                old_key, stages = LEGACY[group]
+                archive = work / f'7.4.7-{group}.zip'
+                if not ready_group(group, index, work, archive, legacy_key=old_key):
+                    raise ValueError(f'Missing 7.4.7 seed cache for {group}')
+                unpack(archive, stages)
+                archive.unlink()
+                if group == 'base':
+                    msys = ROOT / 'ThirdParty/msys64'
+                    for name in ('tmp', 'dev/shm', 'dev/mqueue'):
+                        (msys / name).mkdir(parents=True, exist_ok=True)
+                print(f'CACHE SEED PASS {group} {old_key}: {", ".join(sorted(stages))}', flush=True)
             if group != 'app':
                 print(f'CACHE MISS {group}', flush=True)
         else:

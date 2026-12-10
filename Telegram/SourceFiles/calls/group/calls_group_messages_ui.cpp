@@ -222,14 +222,15 @@ void ReceiveSomeMouseEvents(
 			langDayOfMonthFull(date),
 			lt_time,
 			time);
-	const auto action = Ui::Menu::CreateAction(parent, text, [] {});
-	action->setDisabled(true);
-	return base::make_unique_q<Ui::Menu::Action>(
-		menu->menu(),
+	auto result = base::make_unique_q<Ui::Menu::Action>(
+		parent,
 		st::storiesCommentSentAt,
-		action,
+		text,
+		nullptr,
 		nullptr,
 		nullptr);
+	result->setEnabled(false);
+	return result;
 }
 
 void ShowDeleteMessageConfirmation(
@@ -1222,7 +1223,7 @@ void MessagesUi::setupMessagesWidget() {
 				QImage::Format_ARGB32_Premultiplied);
 			_canvas.setDevicePixelRatio(ratio);
 		}
-		auto p = Painter(&_canvas);
+		auto p = QPainter(&_canvas);
 
 		p.setCompositionMode(QPainter::CompositionMode_Clear);
 		p.fillRect(QRect(QPoint(), scroll->size()), QColor(0, 0, 0, 0));
@@ -1620,7 +1621,7 @@ void MessagesUi::setupPinnedWidget() {
 				QImage::Format_ARGB32_Premultiplied);
 			_pinnedCanvas.setDevicePixelRatio(ratio);
 		}
-		auto p = Painter(&_pinnedCanvas);
+		auto p = QPainter(&_pinnedCanvas);
 
 		p.setCompositionMode(QPainter::CompositionMode_Clear);
 		p.fillRect(QRect(QPoint(), scroll->size()), QColor(0, 0, 0, 0));

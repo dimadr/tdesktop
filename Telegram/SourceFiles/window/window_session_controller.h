@@ -218,6 +218,7 @@ struct SectionShow {
 	bool allowDuplicateInStack = false;
 	bool slideFromBottom = false;
 	bool silentMissingMessage = false;
+	bool fromNews = false;
 	Origin origin;
 
 };
@@ -372,7 +373,7 @@ private:
 
 	void showMessageByLinkResolved(
 		not_null<HistoryItem*> item,
-		const PeerByLinkInfo &info);
+		const SectionShow &params);
 	void showPeerByLinkResolved(
 		not_null<PeerData*> peer,
 		const PeerByLinkInfo &info);
@@ -489,6 +490,9 @@ public:
 	void closeCommunity();
 	const rpl::variable<Data::CommunityInfo*> &openedCommunity() const;
 
+	void openNews();
+	void closeNews();
+
 	void setActiveChatEntry(Dialogs::RowDescriptor row);
 	void setActiveChatEntry(Dialogs::Key key);
 	Dialogs::RowDescriptor activeChatEntryCurrent() const;
@@ -521,6 +525,9 @@ public:
 	void disableGifPauseReason(GifPauseReason reason);
 	rpl::producer<> gifPauseLevelChanged() const {
 		return _gifPauseLevelChanged.events();
+	}
+	void notifyGifPauseLevelChanged() {
+		_gifPauseLevelChanged.fire({});
 	}
 	bool isGifPausedAtLeastFor(GifPauseReason reason) const;
 	void floatPlayerAreaUpdated();
@@ -616,7 +623,8 @@ public:
 		bool showInMediaView,
 		MessageContext message,
 		const Data::StoriesContext *stories = nullptr,
-		std::optional<TimeId> videoTimestampOverride = {});
+		std::optional<TimeId> videoTimestampOverride = {},
+		Fn<void()> opened = nullptr);
 	bool openSharedStory(HistoryItem *item);
 	bool openFakeItemStory(
 		FullMsgId fakeItemId,
@@ -781,6 +789,7 @@ private:
 	void checkOpenedFilter();
 	void suggestArchiveAndMute();
 	void activateFirstChatsFilter();
+	void applyActiveChatsFilter(FilterId id);
 
 	int minimalThreeColumnWidth() const;
 	int countDialogsWidthFromRatio(int bodyWidth) const;

@@ -5,7 +5,9 @@ SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
 ENV LANG=C.UTF-8
 ENV TOOLSET=gcc-toolset-15
-ENV PATH=/opt/rh/$TOOLSET/root/usr/bin:$PATH
+ENV RUSTUP_HOME=/opt/rust/rustup
+ENV CARGO_HOME=/opt/rust/cargo
+ENV PATH=$CARGO_HOME/bin:/opt/rh/$TOOLSET/root/usr/bin:$PATH
 ENV LIBRARY_PATH=/opt/rh/$TOOLSET/root/usr/lib64:/opt/rh/$TOOLSET/root/usr/lib:/usr/local/lib64:/usr/local/lib:/lib64:/lib:/usr/lib64:/usr/lib
 ENV LD_LIBRARY_PATH=$LIBRARY_PATH
 ENV PKG_CONFIG_PATH=/opt/rh/$TOOLSET/root/usr/lib64/pkgconfig:/opt/rh/$TOOLSET/root/usr/lib/pkgconfig:/usr/local/lib64/pkgconfig:/usr/local/lib/pkgconfig:/usr/local/share/pkgconfig
@@ -80,6 +82,14 @@ ENV CCACHE_MAXSIZE=20G
 ENV CMAKE_GENERATOR=Ninja
 ENV CMAKE_BUILD_TYPE=None
 ENV CMAKE_BUILD_PARALLEL_LEVEL='{{ JOBS }}'
+
+ENV CARGO_BUILD_JOBS='{{ JOBS or "default" }}'
+ENV CARGO_PROFILE_RELEASE_DEBUG='{% if DEBUG %}full{% else %}none{% endif %}'
+ENV CARGO_PROFILE_RELEASE_OPT_LEVEL='{% if MINSIZE %}z{% else %}3{% endif %}'
+ENV CARGO_PROFILE_RELEASE_LTO='{% if LTO %}thin{% else %}off{% endif %}'
+ENV CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+ENV CARGO_PROFILE_RELEASE_PANIC=unwind
+ENV RUSTFLAGS='{% if DEBUG %}-Cllvm-args=-dwarf64{% endif %}'
 
 ENV SOURCE_DATE_EPOCH=1
 
@@ -185,18 +195,19 @@ RUN <<EOF
 git init patches
 cd patches
 git remote add origin https://github.com/desktop-app/patches.git
-git fetch --depth=1 origin b6ab1d68dcb0ddff1f03628c110efc24db123c87
+git fetch --depth=1 origin 4f7bfe7f831859ab0d7e5955fda39acece29d783
 git reset --hard FETCH_HEAD
 rm -rf .git
 EOF
 
-FROM builder AS zlib
+FROM patches AS zlib
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
 git init zlib
 cd zlib
 git remote add origin https://github.com/madler/zlib.git
 git fetch --depth=1 origin e3dc0a85b7032e98380dec011bc8f2c2ee0d8fca
 git reset --hard FETCH_HEAD
+git apply ../patches/minizip/*.patch
 sed -i 's/Bool/BOOL/;s/ZLIB::ZLIBSTATIC/MINIZIP::minizipstatic/;s/ZLIB::ZLIB/MINIZIP::minizip/' \
 	contrib/minizip/minizipConfig.cmake.in
 sed -i '/DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"/s@}@}/minizip@' contrib/minizip/CMakeLists.txt
@@ -212,10 +223,11 @@ cd ..
 rm -rf zlib
 EOF
 
-FROM builder AS xz
+FROM patches AS xz
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
 git clone -b v5.8.4 --depth=1 https://github.com/tukaani-project/xz.git
 cd xz
+git apply ../patches/xz-5.8.patch
 cmake -B build .
 cmake --build build
 DESTDIR=/usr/src/xz-cache cmake --install build
@@ -225,7 +237,7 @@ EOF
 
 FROM builder AS lcms2
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b lcms2.15 --depth=1 https://github.com/mm2/Little-CMS.git
+git clone -b lcms2.20 --depth=1 https://github.com/mm2/Little-CMS.git
 cd Little-CMS
 meson build --buildtype=plain --default-library=static
 meson compile -C build
@@ -274,20 +286,21 @@ EOF
 
 FROM builder AS opus
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b v1.5.2 --depth=1 https://github.com/xiph/opus.git
-cd opus
-cmake -B build .
+curl -sSL -o opus.tar.gz https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
+echo "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1  opus.tar.gz" | sha256sum -c -
+tar -xzf opus.tar.gz
+cd opus-1.6.1
+CFLAGS="$CFLAGS -DUSE_WEIGHTS_FILE" cmake -B build . -DOPUS_DRED=ON
 cmake --build build
 DESTDIR=/usr/src/opus-cache cmake --install build
 cd ..
-rm -rf opus
+rm -rf opus.tar.gz opus-1.6.1
 EOF
 
-FROM patches AS dav1d
+FROM builder AS dav1d
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b 1.5.4 --depth=1 https://github.com/videolan/dav1d.git
+git clone -b 1.5.5 --depth=1 https://github.com/videolan/dav1d.git
 cd dav1d
-git apply ../patches/dav1d.patch
 meson build \
 	--buildtype=plain \
 	--default-library=static \
@@ -301,7 +314,7 @@ EOF
 
 FROM builder AS openh264
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b v2.6.0 --depth=1 https://github.com/cisco/openh264.git
+git clone -b v2.7.0 --depth=1 https://github.com/cisco/openh264.git
 cd openh264
 meson build --buildtype=plain --default-library=static
 meson compile -C build
@@ -333,10 +346,11 @@ cd ..
 rm -rf libvpx
 EOF
 
-FROM builder AS webp
+FROM patches AS webp
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
 git clone -b v1.6.0 --depth=1 https://github.com/webmproject/libwebp.git
 cd libwebp
+git apply ../patches/libwebp.patch
 cmake -B build . \
 	-DWEBP_BUILD_ANIM_UTILS=OFF \
 	-DWEBP_BUILD_CWEBP=OFF \
@@ -366,14 +380,15 @@ cd ..
 rm -rf libavif
 EOF
 
-FROM builder AS jxl
+FROM patches AS jxl
 COPY --link --from=lcms2 /usr/src/lcms2-cache /
 COPY --link --from=brotli /usr/src/brotli-cache /
 COPY --link --from=highway /usr/src/highway-cache /
 
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b v0.12.0 --depth=1 https://github.com/libjxl/libjxl.git
+git clone -b v0.13.0 --depth=1 https://github.com/libjxl/libjxl.git
 cd libjxl
+git apply ../patches/libjxl.patch
 cmake -B build . \
 	-DBUILD_SHARED_LIBS=OFF \
 	-DBUILD_TESTING=OFF \
@@ -634,7 +649,7 @@ RUN --mount=type=cache,target=/var/cache/ccache <<EOF
 git init FFmpeg
 cd FFmpeg
 git remote add origin https://github.com/FFmpeg/FFmpeg.git
-git fetch --depth=1 origin e22a4510c982b048945052bd6a503475014b7ba0
+git fetch --depth=1 origin b591b1fc0f69af869a2462963b96ef8aeeb456b6
 git reset --hard FETCH_HEAD
 find ../patches/ffmpeg -type f -name '*.patch' -print0 | sort -z | xargs -r0 git apply
 ./configure \
@@ -779,7 +794,7 @@ FROM patches AS heif
 COPY --link --from=ffmpeg /usr/src/ffmpeg-cache /
 
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b v1.23.5 --depth=1 https://github.com/strukturag/libheif.git
+git clone -b v1.23.7 --depth=1 https://github.com/strukturag/libheif.git
 cd libheif
 git apply ../patches/libheif.patch
 cmake -B build . \
@@ -844,7 +859,7 @@ EOF
 
 FROM builder AS openssl
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b openssl-3.5.9 --depth=1 https://github.com/openssl/openssl.git
+git clone -b openssl-3.5.10 --depth=1 https://github.com/openssl/openssl.git
 cd openssl
 sed -i 's/$cmd $cmdflags -c -o/$cmd $cmdflags -g0 -c -o/' Configurations/unix-Makefile.tmpl
 ./config --openssldir=/etc/ssl no-shared no-tests no-dso
@@ -891,7 +906,7 @@ COPY --link --from=openssl /usr/src/openssl-cache /
 COPY --link --from=xkbcommon /usr/src/xkbcommon-cache /
 
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-QT=6.12.0
+QT=6.12.1
 git clone -b v$QT --depth=1 https://github.com/qt/qt5.git
 cd qt5
 git submodule update --init --recursive --depth=1 \
@@ -974,7 +989,7 @@ RUN --mount=type=cache,target=/var/cache/ccache <<EOF
 git init tg_owt
 cd tg_owt
 git remote add origin https://github.com/desktop-app/tg_owt.git
-git fetch --depth=1 origin a9d098a8f126dff818889d56f4241d7d2aaac9c1
+git fetch --depth=1 origin 3c0cd50d09e268004a9b83702692760da415e3e4
 git reset --hard FETCH_HEAD
 git submodule update --init --recursive --depth=1
 cmake -B build . -DTG_OWT_DLOPEN_PIPEWIRE=ON
@@ -1004,21 +1019,17 @@ EOF
 
 FROM builder AS rust
 RUN <<EOF
-export RUSTUP_HOME=/opt/rust/rustup
-export CARGO_HOME=/opt/rust/cargo
 wget -O rustup-init.sh https://sh.rustup.rs
 sh rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain 1.96.1
 rm rustup-init.sh
+strip --strip-debug $(rustc --print target-libdir)/*.rlib
 EOF
 
 FROM patches AS tdesktop_rust
 COPY --link --from=rust /opt/rust /opt/rust
-RUN <<EOF
-export RUSTUP_HOME=/opt/rust/rustup
-export CARGO_HOME=/usr/src/cargo
-export CARGO_BUILD_JOBS={{ JOBS or "default" }}
-export PATH=/opt/rust/cargo/bin:$PATH
+RUN --mount=type=cache,target=/opt/rust/cargo/registry --mount=type=cache,target=/var/cache/tdesktop_rust,sharing=locked <<EOF
 export DESTDIR=/usr/src/tdesktop_rust-cache
+export CARGO_TARGET_DIR=/var/cache/tdesktop_rust
 git init tlottie
 cd tlottie
 git remote add origin https://github.com/dkaraush/tlottie.git
@@ -1032,29 +1043,54 @@ git fetch --depth=1 origin e59e0d89d7ee90c388bf36e3334c5b276f396697
 git reset --hard FETCH_HEAD
 git apply ../patches/wallet-engine.patch
 cd ..
+git init tinyasr
+cd tinyasr
+git remote add origin https://github.com/dkaraush/tinyasr.git
+git sparse-checkout set --cone include src
+git fetch --depth=1 --filter=blob:none origin e034289132667fa8e87dd8d474a4dc59d447b2dc
+git checkout FETCH_HEAD
+cd ..
+git init tinylid
+cd tinylid
+git remote add origin https://github.com/dkaraush/tinylid.git
+git fetch --depth=1 origin dc720ee2289ff0cbf5959a888294be1b928ac072
+git reset --hard FETCH_HEAD
+cd ..
+git init tmath
+cd tmath
+git remote add origin https://github.com/desktop-app/tmath.git
+git fetch --depth=1 origin 07d318749f99f6fb876d94191fb816595eb32eb3
+git reset --hard FETCH_HEAD
+cd ..
+git init tmarkdown
+cd tmarkdown
+git remote add origin https://github.com/desktop-app/tmarkdown.git
+git fetch --depth=1 origin dd7cf4866be733acc1e22becc257143f4720c198
+git reset --hard FETCH_HEAD
+cd ..
 # One archive for every Rust library. Each staticlib carries its own copy of
 # the Rust standard library, so separate builds define the runtime symbols
 # that must stay global twice and the linker refuses the binary.
 cargo new --lib --vcs none tdesktop_rust
 cd tdesktop_rust
-printf 'pub use ::tlottie;\npub use ::wallet_engine;\n' > src/lib.rs
-cargo add --path ../tlottie --features c-api
-cargo add --path ../wallet-engine
-cargo rustc --lib --release \
+printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\npub use ::tmath_c;\npub use ::tmarkdown_c;\n' > src/lib.rs
+cp ../patches/tdesktop_rust/Cargo.toml ../patches/tdesktop_rust/Cargo.lock .
+cargo rustc --locked --lib --release \
 	--crate-type staticlib --crate-type cdylib \
-	--config "profile.release.opt-level={% if MINSIZE %}'z'{% else %}3{% endif %}" \
-	--config "profile.release.lto='{% if LTO %}thin{% else %}off{% endif %}'" \
-	--config "profile.release.codegen-units=1" \
-	--config "profile.release.panic='unwind'" \
 	-- --print native-static-libs
-mkdir -p $DESTDIR/usr/local/lib64 $DESTDIR/usr/local/include/tlottie $DESTDIR/usr/local/include/wallet_engine
-objcopy --strip-debug target/release/libtdesktop_rust.a $DESTDIR/usr/local/lib64/libtdesktop_rust.a
+mkdir -p $DESTDIR/usr/local/lib64 $DESTDIR/usr/local/include/tlottie $DESTDIR/usr/local/include/wallet_engine $DESTDIR/usr/local/include/tinyasr $DESTDIR/usr/local/include/tinylid $DESTDIR/usr/local/include/tmath $DESTDIR/usr/local/include/tmarkdown
+cp $CARGO_TARGET_DIR/release/libtdesktop_rust.a $DESTDIR/usr/local/lib64/libtdesktop_rust.a
 cp ../tlottie/include/tlottie.h $DESTDIR/usr/local/include/tlottie/tlottie.h
+cp ../tinyasr/include/tinyasr.h $DESTDIR/usr/local/include/tinyasr/tinyasr.h
+cp ../tinylid/include/tinylid.h $DESTDIR/usr/local/include/tinylid/tinylid.h
+cp ../tmath/include/tmath.h $DESTDIR/usr/local/include/tmath/
+cp -R ../tmath/replay/. $DESTDIR/usr/local/include/tmath/
+cp ../tmarkdown/include/tmarkdown.h $DESTDIR/usr/local/include/tmarkdown/
 cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked -- \
 	--library --out-dir $DESTDIR/usr/local/include/wallet_engine \
-	target/release/libtdesktop_rust.so
+	$CARGO_TARGET_DIR/release/libtdesktop_rust.so
 cd ..
-rm -rf tlottie wallet-engine tdesktop_rust cargo
+rm -rf tlottie wallet-engine tinyasr tinylid tmath tmarkdown tdesktop_rust
 EOF
 
 FROM builder
@@ -1106,8 +1142,7 @@ patch -p1 -d /usr/lib64/gobject-introspection -i $PWD/patches/gobject-introspect
 rm -rf patches
 EOF
 
-ENV RUSTUP_HOME=/opt/rust/rustup
-ENV PATH=/opt/rust/cargo/bin:$PATH
+ENV CARGO_HOME=/usr/src/tdesktop/.cargo
 ENV CCACHE_DISABLE=true
 WORKDIR /usr/src/tdesktop
 USER user
