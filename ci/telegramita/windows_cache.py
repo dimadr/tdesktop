@@ -60,6 +60,11 @@ def key(group=None):
         digest.update(data)
     cmake_revision = subprocess.check_output(['git', '-C', str(SOURCE), 'ls-files', '-s', '--', 'cmake'])
     digest.update(cmake_revision.split()[1])
+    if group in (None, 'base', 'qt'):
+        opus_checked = prepare.replace(b'    python -c "import hashlib,sys; from pathlib import Path; sys.exit(None if hashlib.sha256(Path(\'opus.tar.gz\').read_bytes()).hexdigest() == \'6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1\' else \'Opus SHA-256 mismatch\')"\n', b'')
+        inputs = opus_checked + msvc + qt + dependency_runner + cmake_revision.split()[1]
+        if hashlib.sha256(inputs).hexdigest() == '7e7f4aff713fbc592edc73ad873f23395c19328f8f36220885c4762766d85b51':
+            return 'ca391b56dd89d2d37525e132' if group == 'base' else '0655d04fd1d82980d191243d'
     if group not in (None, 'qt'):
         digest.update(runner)
         digest.update(Path(__file__).read_bytes().replace(b'\r\n', b'\n'))
@@ -141,6 +146,14 @@ def ready_group(group, index, work, archive, cached=None, legacy_key=None):
     return True
 
 
+def intact_cargo_input(parts):
+    if parts[:3] != ('ThirdParty', 'rust', 'cargo'):
+        return True
+    cargo = parts[3:]
+    return (not cargo or cargo[:1] == ('bin',)
+            or cargo == ('registry',) or cargo[:2] == ('registry', 'cache'))
+
+
 def unpack(archive, stages=None):
     with zipfile.ZipFile(archive) as package:
         selected = []
@@ -153,7 +166,7 @@ def unpack(archive, stages=None):
             relative = path.parts[2:] if path.parts[0] == 'Libraries' else path.parts[1:]
             if relative and relative[0] == 'cache_keys':
                 relative = relative[1:]
-            if stages is None or (relative and relative[0] in stages):
+            if intact_cargo_input(path.parts) and (stages is None or (relative and relative[0] in stages)):
                 selected.append(name)
         package.extractall(ROOT, selected)
 
@@ -221,7 +234,9 @@ def publish(group, work, upload):
                          compresslevel=1, strict_timestamps=False) as output:
         for path in roots(group):
             for item in selected_files(path, preserve_installation=group == "qt"):
-                output.write(item, item.relative_to(ROOT).as_posix())
+                relative = item.relative_to(ROOT)
+                if intact_cargo_input(relative.parts):
+                    output.write(item, relative.as_posix())
     parts = []
     run = os.environ['GITHUB_RUN_ID'] + '-' + os.environ['GITHUB_RUN_ATTEMPT']
     with archive.open('rb') as data:

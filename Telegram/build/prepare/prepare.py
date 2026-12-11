@@ -766,7 +766,7 @@ stage('opus', """
     cd opus
     curl -fL -o opus.tar.gz https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
 win:
-    powershell -Command "if ((Get-FileHash opus.tar.gz -Algorithm SHA256).Hash -ne '6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1') { exit 1 }"
+    python -c "import hashlib,sys; from pathlib import Path; sys.exit(None if hashlib.sha256(Path('opus.tar.gz').read_bytes()).hexdigest() == '6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1' else 'Opus SHA-256 mismatch')"
 mac:
     echo "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1  opus.tar.gz" | shasum -a 256 -c -
 common:
