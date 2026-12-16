@@ -122,20 +122,22 @@ if ($Group -ne 'app') {
 $sourceRevision = & python $cache verify-sources
 if ($LASTEXITCODE -ne 0) { throw 'Pinned submodule verification failed' }
 $sourceRevision | Write-Host
-if (!(Select-String -Quiet -Path "$source\Telegram\build\version" -Pattern '^AppVersionStr\s+7\.5\.2\s*$')) { throw 'Wrong Telegram version' }
+if (!(Select-String -Quiet -Path "$source\Telegram\build\version" -Pattern '^AppVersionStr\s+7\.5\.3\s*$')) { throw 'Wrong Telegram version' }
 $zip = Join-Path $scratch 'mieru.zip'
-$mieru = Join-Path $source 'tools\mieru\3.40.0'
-$uri = 'https://github.com/enfein/mieru/releases/download/v3.40.0/mieru_3.40.0_windows_amd64.zip'
+$mieru = Join-Path $source 'tools\mieru\3.41.0'
+$uri = 'https://github.com/enfein/mieru/releases/download/v3.41.0/mieru_3.41.0_windows_amd64.zip'
 & curl.exe -fLsS --retry 3 --retry-all-errors --max-time 180 -o $zip $uri
-if ($LASTEXITCODE -ne 0 -or (Get-FileHash $zip).Hash -ne 'C0DFEBC250678257A61DC371E9BAE9BE6789EC455D4E78CACBDB3450A32CCE38') { throw 'Mieru ZIP verification failed' }
+if ($LASTEXITCODE -ne 0 -or (Get-FileHash $zip).Hash -ne '58A0274896BAE9878B96A7C5065E38653E7AFE7C4824643E2BF597B1F4392A42') { throw 'Mieru ZIP verification failed' }
 & python -m zipfile -e $zip $mieru
 if ($LASTEXITCODE -ne 0) { throw 'Mieru ZIP extraction failed' }
-$expectedMieru = 'C120FE9389E034AC2C9A405FAF58E99BF3A7A5EA9075808BE20622FC6494BF0B'
+$expectedMieru = 'AEFE103C6DF08ACDCFC5A72E9F9999482B69E53BFF07F5A301D23E7A67AB13C0'
 if ((Get-FileHash "$mieru\mieru.exe").Hash -ne $expectedMieru) { throw 'Mieru runtime hash mismatch' }
 Assert-PeX64 "$mieru\mieru.exe"
 $version = & "$mieru\mieru.exe" version
-if ($LASTEXITCODE -ne 0 -or (($version -join ' ') -notmatch '\b3\.40\.0\b')) { throw 'Mieru runtime version check failed' }
+if ($LASTEXITCODE -ne 0 -or (($version -join ' ') -notmatch '\b3\.41\.0\b')) { throw 'Mieru runtime version check failed' }
 Write-Host "Mieru runtime: $version"
+& python "$source\ci\telegramita\check_mieru.py" "$mieru\mieru.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Mieru local smoke test failed' }
 Check-Disk $minimum[$Group]
 $build = Join-Path $root 'out'
 $config = "cmake -S $source -B $build -G ""Visual Studio 18 2026"" -A x64 -T ""v143,version=14.44.35207"" -DCMAKE_SYSTEM_VERSION=10.0.26100.0 -DCMAKE_CONFIGURATION_TYPES=Release -DDESKTOP_APP_DISABLE_AUTOUPDATE=ON -DTDESKTOP_API_TEST=ON"
@@ -172,12 +174,12 @@ if (Compare-Object $before $after -SyncWindow 0) { throw 'No-op changed an objec
 $release = Join-Path $build 'Release'
 $files = @('Telegram.exe','mieru.exe','modules\x64\TelegramWidgetHelper.exe','modules\x64\d3d\d3dcompiler_47.dll')
 foreach ($relative in $files) { Assert-PeX64 (Join-Path $release $relative) }
-if ((Get-Item "$release\Telegram.exe").VersionInfo.ProductVersion -notmatch '^7\.5\.2(?:\.0)?$') { throw 'Telegram product version mismatch' }
+if ((Get-Item "$release\Telegram.exe").VersionInfo.ProductVersion -notmatch '^7\.5\.3(?:\.0)?$') { throw 'Telegram product version mismatch' }
 if ((Get-FileHash "$release\mieru.exe").Hash -ne $expectedMieru) { throw 'Packaged Mieru has a different hash' }
 Invoke-Native @("dumpbin /dependents $release\Telegram.exe",'exit /b %ERRORLEVEL%') 'imports'
 if (Select-String -Path "$scratch\imports.log" -Quiet -Pattern '^\s+(Qt6\S+|VCRUNTIME\S+|MSVCP\S+)\.dll\s*$') { throw 'Unexpected dynamic Qt/MSVC dependency' }
 
-$portable = Join-Path $root 'Telegramita-7.5.2-win64-portable'
+$portable = Join-Path $root 'Telegramita-7.5.3-win64-portable'
 $deliver = Join-Path $root 'deliver'
 New-Item -ItemType Directory -Path $portable,$deliver | Out-Null
 $manifest = [ordered]@{}
@@ -189,14 +191,14 @@ Measure-Step 'package' {
         $manifest[$relative.Replace('\','/')] = (Get-FileHash $dest).Hash
     }
     $manifest | ConvertTo-Json | Set-Content -LiteralPath "$portable\SHA256.json" -Encoding utf8
-    Compress-Archive -LiteralPath $portable -DestinationPath "$deliver\Telegramita-7.5.2-win64-portable.zip" -CompressionLevel Fastest
+    Compress-Archive -LiteralPath $portable -DestinationPath "$deliver\Telegramita-7.5.3-win64-portable.zip" -CompressionLevel Fastest
 }
 $key = & python $cache key
 if ($LASTEXITCODE -ne 0) { throw 'Could not determine dependency key' }
 [ordered]@{
     build='PASS'; portable='PASS'; cache_restore='PASS'; noop='PASS'; runtime='NOT TESTED'
-    telegramita='7.5.2'; mieru='3.40.0'; qt='6.12.1'; arch='x64'; configuration='Release'
+    telegramita='7.5.3'; mieru='3.41.0'; qt='6.12.1'; arch='x64'; configuration='Release'
     api='upstream test credentials'; source=$env:GITHUB_SHA
-    base='1044202c31df95c49a2773fddca6ddb8797b0048'; cache_key=$key; qt_patches='4f7bfe7f831859ab0d7e5955fda39acece29d783'; qt_windows7='b62c36f7ab27a325527fc7c0a3e0741628b19e24'; seconds=$timings
-    files=$manifest; zip_sha256=(Get-FileHash "$deliver\Telegramita-7.5.2-win64-portable.zip").Hash
+    base='2ace1e894515be4cf8c9e9c69347346404effe42'; cache_key=$key; qt_patches='9fe617ab53d7699e9f7d39c6f6f4104b1b48e50b'; qt_windows7='1cfa76d15e6c5851b8caab8b643e73a9b21beac6'; seconds=$timings
+    files=$manifest; zip_sha256=(Get-FileHash "$deliver\Telegramita-7.5.3-win64-portable.zip").Hash
 } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$deliver\report.json" -Encoding utf8

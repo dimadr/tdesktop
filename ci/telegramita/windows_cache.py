@@ -13,8 +13,8 @@ from pathlib import Path, PurePosixPath
 SOURCE = Path(__file__).resolve().parents[2]
 ROOT = Path('D:/TBuild')
 DRAFT = 459271016
-QT_PATCHES = '4f7bfe7f831859ab0d7e5955fda39acece29d783'
-QT_WINDOWS7 = 'b62c36f7ab27a325527fc7c0a3e0741628b19e24'
+QT_PATCHES = '9fe617ab53d7699e9f7d39c6f6f4104b1b48e50b'
+QT_WINDOWS7 = '1cfa76d15e6c5851b8caab8b643e73a9b21beac6'
 API = 'https://api.github.com/repos/dimadr/tdesktop'
 PART_SIZE = 512 * 1024 * 1024
 STAGES = {
@@ -28,11 +28,21 @@ STAGES = {
 }
 TOOLS = {'msys64', 'python', 'NuGet', 'jom', 'gyp', 'rust'}
 LEGACY = {
-    'base': ('0b7d5e5523e6a51dbb244a13', {'msys64', 'python', 'NuGet', 'jom', 'gyp', 'lzma', 'mozjpeg'}),
-    'media': ('faafc07a977dd676a37e2efe', {'rnnoise', 'gas-preprocessor', 'nv-codec-headers', 'regex'}),
-    'rtc': ('faafc07a977dd676a37e2efe', {'breakpad'}),
-    'rust': ('faafc07a977dd676a37e2efe', {'rust'}),
+    'base': ('ca391b56dd89d2d37525e132', set(STAGES['base']) - {'patches', 'qt6_windows7', 'tg_angle'}),
+    'media': ('77b14b5a875d5f3096069029', set(STAGES['media']) - {'opus', 'libvpx', 'regex', 'ffmpeg', 'openal-soft'}),
+    'rtc': ('77b14b5a875d5f3096069029', {'breakpad', 'tde2e'}),
+    'rust': ('77b14b5a875d5f3096069029', {'rust'}),
 }
+MEDIA_PREFIX = (
+    'include/avif/', 'include/brotli/', 'include/dav1d/', 'include/ffnvcodec/',
+    'include/hwy/', 'include/jxl/', 'include/libheif/', 'include/wels/',
+    'lib/avif.lib', 'lib/brotli', 'lib/dav1d.lib', 'lib/heif.lib', 'lib/hwy.lib',
+    'lib/jxl', 'lib/libdav1d.a', 'lib/libopenh264.a', 'lib/openh264.lib',
+    'lib/cmake/hwy/', 'lib/cmake/libheif/', 'lib/pkgconfig/dav1d.pc',
+    'lib/pkgconfig/ffnvcodec.pc', 'lib/pkgconfig/libavif.pc', 'lib/pkgconfig/libbrotli',
+    'lib/pkgconfig/libheif.pc', 'lib/pkgconfig/libhwy.pc', 'lib/pkgconfig/libjxl',
+    'lib/pkgconfig/openh264.pc',
+)
 PREREQUISITES = {'base': [], 'media': ['base'], 'rtc': ['base', 'media'],
                  'qt': ['base'], 'rust': ['base'],
                  'app': ['base', 'media', 'rtc', 'qt', 'rust']}
@@ -55,16 +65,11 @@ def key(group=None):
         (SOURCE / name).read_bytes().replace(b'\r\n', b'\n') for name in files
     )
     dependency_runner, separator, _ = runner.partition(b'\n$sourceRevision =')
-    digest = hashlib.sha256(b'win64-v143-14.44.35207-sdk-10.0.26100.0-qt-complete-prefix-752-v1')
+    digest = hashlib.sha256(b'win64-v143-14.44.35207-sdk-10.0.26100.0-qt-complete-prefix-753-v1')
     for data in (prepare, msvc, qt, dependency_runner):
         digest.update(data)
     cmake_revision = subprocess.check_output(['git', '-C', str(SOURCE), 'ls-files', '-s', '--', 'cmake'])
     digest.update(cmake_revision.split()[1])
-    if group in (None, 'base', 'qt'):
-        opus_checked = prepare.replace(b'    python -c "import hashlib,sys; from pathlib import Path; sys.exit(None if hashlib.sha256(Path(\'opus.tar.gz\').read_bytes()).hexdigest() == \'6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1\' else \'Opus SHA-256 mismatch\')"\n', b'')
-        inputs = opus_checked + msvc + qt + dependency_runner + cmake_revision.split()[1]
-        if hashlib.sha256(inputs).hexdigest() == '7e7f4aff713fbc592edc73ad873f23395c19328f8f36220885c4762766d85b51':
-            return 'ca391b56dd89d2d37525e132' if group == 'base' else '0655d04fd1d82980d191243d'
     if group not in (None, 'qt'):
         digest.update(runner)
         digest.update(Path(__file__).read_bytes().replace(b'\r\n', b'\n'))
@@ -166,6 +171,10 @@ def unpack(archive, stages=None):
             relative = path.parts[2:] if path.parts[0] == 'Libraries' else path.parts[1:]
             if relative and relative[0] == 'cache_keys':
                 relative = relative[1:]
+            if stages and 'dav1d' in stages and relative[:1] == ('local',):
+                if '/'.join(relative[1:]).startswith(MEDIA_PREFIX):
+                    selected.append(name)
+                continue
             if intact_cargo_input(path.parts) and (stages is None or (relative and relative[0] in stages)):
                 selected.append(name)
         package.extractall(ROOT, selected)
@@ -355,9 +364,9 @@ def main():
                 print(f'CACHE RESTORE PASS {prerequisite} {key(prerequisite)}', flush=True)
             if group in LEGACY:
                 old_key, stages = LEGACY[group]
-                archive = work / f'7.4.7-{group}.zip'
+                archive = work / f'7.5.2-{group}.zip'
                 if not ready_group(group, index, work, archive, legacy_key=old_key):
-                    raise ValueError(f'Missing 7.4.7 seed cache for {group}')
+                    raise ValueError(f'Missing 7.5.2 seed cache for {group}')
                 unpack(archive, stages)
                 archive.unlink()
                 if group == 'base':
