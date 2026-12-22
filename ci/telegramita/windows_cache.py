@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath
 SOURCE = Path(__file__).resolve().parents[2]
 ROOT = Path('D:/TBuild')
 DRAFT = 459271016
-QT_PATCHES = '9fe617ab53d7699e9f7d39c6f6f4104b1b48e50b'
+QT_PATCHES = 'cd9c2782daac50d674a02c696dae4d257a1ea4b2'
 QT_WINDOWS7 = '1cfa76d15e6c5851b8caab8b643e73a9b21beac6'
 API = 'https://api.github.com/repos/dimadr/tdesktop'
 PART_SIZE = 512 * 1024 * 1024
@@ -21,19 +21,21 @@ STAGES = {
     'base': ['patches', 'msys64', 'python', 'NuGet', 'jom', 'gyp', 'lzma', 'zlib',
              'mozjpeg', 'openssl3', 'libwebp', 'liblcms2', 'qt6_windows7', 'tg_angle'],
     'media': ['opus', 'rnnoise', 'gas-preprocessor', 'dav1d', 'openh264', 'libavif',
-              'libjxl', 'libvpx', 'nv-codec-headers', 'regex', 'ffmpeg', 'libheif', 'openal-soft'],
+              'libjxl', 'libvpx', 'nv-codec-headers', 'ffmpeg', 'libheif', 'openal-soft'],
     'rtc': ['breakpad', 'tg_owt', 'tde2e'],
     'qt': ['qt_6.12.1'],
     'rust': ['rust', 'tlottie', 'wallet-engine', 'tinyasr', 'tinylid', 'tmath', 'tmarkdown', 'tdesktop_rust'],
 }
 TOOLS = {'msys64', 'python', 'NuGet', 'jom', 'gyp', 'rust'}
 LEGACY = {
-    'base': ('ca391b56dd89d2d37525e132', set(STAGES['base']) - {'patches', 'qt6_windows7', 'tg_angle'}),
-    'media': ('77b14b5a875d5f3096069029', set(STAGES['media']) - {'opus', 'libvpx', 'regex', 'ffmpeg', 'openal-soft'}),
-    'rtc': ('77b14b5a875d5f3096069029', {'breakpad', 'tde2e'}),
-    'rust': ('77b14b5a875d5f3096069029', {'rust'}),
+    'base': ('a98e7d4ee9818a2f393409bb', set(STAGES['base']) - {'patches', 'qt6_windows7'}),
+    'media': ('a98e7d4ee9818a2f393409bb', set(STAGES['media']) - {'ffmpeg'}),
+    'rtc': ('a98e7d4ee9818a2f393409bb', {'breakpad', 'tde2e'}),
+    'rust': ('a98e7d4ee9818a2f393409bb', {'rust'}),
 }
 MEDIA_PREFIX = (
+    'include/opus/', 'include/vpx/', 'lib/opus.lib', 'lib/x64/vpxmt.lib',
+    'lib/cmake/Opus/', 'lib/pkgconfig/opus.pc', 'lib/pkgconfig/vpx.pc',
     'include/avif/', 'include/brotli/', 'include/dav1d/', 'include/ffnvcodec/',
     'include/hwy/', 'include/jxl/', 'include/libheif/', 'include/wels/',
     'lib/avif.lib', 'lib/brotli', 'lib/dav1d.lib', 'lib/heif.lib', 'lib/hwy.lib',
@@ -65,7 +67,7 @@ def key(group=None):
         (SOURCE / name).read_bytes().replace(b'\r\n', b'\n') for name in files
     )
     dependency_runner, separator, _ = runner.partition(b'\n$sourceRevision =')
-    digest = hashlib.sha256(b'win64-v143-14.44.35207-sdk-10.0.26100.0-qt-complete-prefix-753-v1')
+    digest = hashlib.sha256(b'win64-v143-14.44.35207-sdk-10.0.26100.0-qt-complete-prefix-754-v1')
     for data in (prepare, msvc, qt, dependency_runner):
         digest.update(data)
     cmake_revision = subprocess.check_output(['git', '-C', str(SOURCE), 'ls-files', '-s', '--', 'cmake'])
@@ -364,9 +366,9 @@ def main():
                 print(f'CACHE RESTORE PASS {prerequisite} {key(prerequisite)}', flush=True)
             if group in LEGACY:
                 old_key, stages = LEGACY[group]
-                archive = work / f'7.5.2-{group}.zip'
+                archive = work / f'7.5.3-{group}.zip'
                 if not ready_group(group, index, work, archive, legacy_key=old_key):
-                    raise ValueError(f'Missing 7.5.2 seed cache for {group}')
+                    raise ValueError(f'Missing 7.5.3 seed cache for {group}')
                 unpack(archive, stages)
                 archive.unlink()
                 if group == 'base':
