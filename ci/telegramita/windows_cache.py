@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath
 SOURCE = Path(__file__).resolve().parents[2]
 ROOT = Path('D:/TBuild')
 DRAFT = 459271016
-QT_PATCHES = 'cd9c2782daac50d674a02c696dae4d257a1ea4b2'
+QT_PATCHES = '0d3c64f3fc7703e7f54379b178bf8568ba6dda77'
 QT_WINDOWS7 = '1cfa76d15e6c5851b8caab8b643e73a9b21beac6'
 API = 'https://api.github.com/repos/dimadr/tdesktop'
 PART_SIZE = 512 * 1024 * 1024
@@ -28,10 +28,10 @@ STAGES = {
 }
 TOOLS = {'msys64', 'python', 'NuGet', 'jom', 'gyp', 'rust'}
 LEGACY = {
-    'base': ('a98e7d4ee9818a2f393409bb', set(STAGES['base']) - {'patches', 'qt6_windows7'}),
-    'media': ('a98e7d4ee9818a2f393409bb', set(STAGES['media']) - {'ffmpeg'}),
-    'rtc': ('a98e7d4ee9818a2f393409bb', {'breakpad', 'tde2e'}),
-    'rust': ('a98e7d4ee9818a2f393409bb', {'rust'}),
+    'base': ('bc7ae407dfe6802f9e7336db', set(STAGES['base']) - {'patches'}),
+    'media': ('bc7ae407dfe6802f9e7336db', set(STAGES['media']) - {'ffmpeg'}),
+    'rtc': ('bc7ae407dfe6802f9e7336db', {'breakpad', 'tde2e'}),
+    'rust': ('bc7ae407dfe6802f9e7336db', set(STAGES['rust'])),
 }
 MEDIA_PREFIX = (
     'include/opus/', 'include/vpx/', 'lib/opus.lib', 'lib/x64/vpxmt.lib',
@@ -67,7 +67,7 @@ def key(group=None):
         (SOURCE / name).read_bytes().replace(b'\r\n', b'\n') for name in files
     )
     dependency_runner, separator, _ = runner.partition(b'\n$sourceRevision =')
-    digest = hashlib.sha256(b'win64-v143-14.44.35207-sdk-10.0.26100.0-qt-complete-prefix-754-v1')
+    digest = hashlib.sha256(b'win64-v143-14.44.35207-sdk-10.0.26100.0-qt-complete-prefix-760-v1')
     for data in (prepare, msvc, qt, dependency_runner):
         digest.update(data)
     cmake_revision = subprocess.check_output(['git', '-C', str(SOURCE), 'ls-files', '-s', '--', 'cmake'])
@@ -366,9 +366,9 @@ def main():
                 print(f'CACHE RESTORE PASS {prerequisite} {key(prerequisite)}', flush=True)
             if group in LEGACY:
                 old_key, stages = LEGACY[group]
-                archive = work / f'7.5.3-{group}.zip'
+                archive = work / f'7.5.4-{group}.zip'
                 if not ready_group(group, index, work, archive, legacy_key=old_key):
-                    raise ValueError(f'Missing 7.5.3 seed cache for {group}')
+                    raise ValueError(f'Missing 7.5.4 seed cache for {group}')
                 unpack(archive, stages)
                 archive.unlink()
                 if group == 'base':
