@@ -28,7 +28,7 @@ STAGES = {
 }
 TOOLS = {'msys64', 'python', 'NuGet', 'jom', 'gyp', 'rust'}
 LEGACY = {
-    'base': ('bc7ae407dfe6802f9e7336db', set(STAGES['base']) - {'patches'}),
+    'base': ('bc7ae407dfe6802f9e7336db', set(STAGES['base']) - {'patches', 'qt6_windows7'}),
     'media': ('bc7ae407dfe6802f9e7336db', set(STAGES['media']) - {'ffmpeg'}),
     'rtc': ('bc7ae407dfe6802f9e7336db', {'breakpad', 'tde2e'}),
     'rust': ('bc7ae407dfe6802f9e7336db', set(STAGES['rust'])),
